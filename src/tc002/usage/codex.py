@@ -12,6 +12,7 @@ import json
 import os
 import sqlite3
 import time
+from contextlib import closing
 from datetime import datetime
 
 from .. import paths
@@ -112,7 +113,9 @@ def from_database(root, now):
     if not databases:
         return None
     try:
-        with sqlite3.connect(f"file:{databases[-1]}?mode=ro", uri=True, timeout=1) as db:
+        # closing(): a connection's own `with` only ends the transaction, and the service
+        # reads this every few minutes, so an unclosed one leaks until open() fails.
+        with closing(sqlite3.connect(f"file:{databases[-1]}?mode=ro", uri=True, timeout=1)) as db:
             rows = db.execute(
                 "SELECT tokens_used, updated_at FROM threads WHERE updated_at >= ?",
                 (int(min(day_start(now), now - FIVE_HOURS)),),

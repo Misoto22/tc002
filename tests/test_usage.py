@@ -4,6 +4,8 @@ import json
 import sqlite3
 import time
 
+import pytest
+
 from tc002 import usage
 from tc002.config import presets
 from tc002.render.anim import MAX_FRAMES
@@ -101,6 +103,21 @@ def test_codex_falls_back_to_the_state_database(tmp_path):
         )
     u = CodexUsage(str(tmp_path), clock=lambda: NOW).collect()
     assert (u.window, u.source) == (300, "codex-database")
+
+
+def test_codex_closes_the_state_database(tmp_path, monkeypatch):
+    sqlite3.connect(tmp_path / "state_5.sqlite").execute(
+        "CREATE TABLE threads (tokens_used INTEGER, updated_at INTEGER)"
+    ).connection.close()
+    opened, connect = [], sqlite3.connect
+    monkeypatch.setattr(
+        sqlite3, "connect", lambda *a, **k: opened.append(connect(*a, **k)) or opened[-1]
+    )
+    CodexUsage(str(tmp_path), clock=lambda: NOW).collect()
+    assert opened
+    for db in opened:  # a closed connection refuses work; a leaked one would answer
+        with pytest.raises(sqlite3.ProgrammingError):
+            db.execute("SELECT 1")
 
 
 def test_codex_absent_is_none(tmp_path):
