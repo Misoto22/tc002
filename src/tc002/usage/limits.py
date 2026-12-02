@@ -7,12 +7,10 @@ Two writers keep this file current:
   - claude_login.py: asks Anthropic's usage endpoint with Claude Code's own login, for
     sessions that never run a status line (the desktop app).
 
-A window the endpoint sends as `null` has no window open: nothing was used in the last
-five hours, so the next message starts a fresh one. Its reply then looks like
-`{"five_hour": null, "seven_day": {"utilization": 94.0, ...}}` (seen 2026-12-02), and the
-window is saved as 0 % used (`"idle": true`), not left unknown ("--" on the clock). A
-window that is merely absent from an input stays unknown: the status line leaves out
-what Claude Code was not told.
+A window sent as `null` or left out stays unknown. A `null` five_hour does not mean idle:
+on a Max 20x login the endpoint sent `{"five_hour": null, "seven_day": {"utilization":
+94.0, ...}}` (2026-12-02) all evening while Claude Code was busy, so that plan simply
+reports no 5-hour figure. The usage screen then shows the 7-day figure instead.
 """
 
 import json
@@ -49,9 +47,8 @@ def record(status_input, path=None, now=None):
 
 
 def record_usage_reply(reply, path=None, now=None):
-    """Save the limits from Anthropic's /api/oauth/usage reply (`utilization` per window;
-    `null` for a window with none open, saved as idle)."""
-    return _save(reply, "utilization", path, now, null_is_idle=True)
+    """Save the limits from Anthropic's /api/oauth/usage reply (`utilization` per window)."""
+    return _save(reply, "utilization", path, now)
 
 
 def age(path=None, now=None):
@@ -72,20 +69,17 @@ def saved(path=None):
     return data if isinstance(data, dict) else {}
 
 
-def _save(limits, field, path, now, null_is_idle=False):
+def _save(limits, field, path, now):
     if not isinstance(limits, dict):
         return False
     saved = {}
     for window in WINDOWS:
-        if null_is_idle and window in limits and limits[window] is None:
-            saved[window] = {"used": 0.0, "resets_at": None, "idle": True}
-            continue
         part = limits.get(window) or {}
         pct = _percent(part.get(field))
         if pct is not None:
             saved[window] = {"used": pct, "resets_at": _epoch(part.get("resets_at"))}
-    if all(part.get("idle") for part in saved.values()):
-        return False  # no window with a figure: not a reply worth keeping
+    if not saved:
+        return False
     path = path or PATH
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
@@ -111,6 +105,8 @@ def current(data, now=None):
         part = data.get(window)
         if not isinstance(part, dict) or _percent(part.get("used")) is None:
             continue
+        if part.get("idle"):
+            continue  # written by an earlier version that read null as 0 %: unknown
         resets = part.get("resets_at")
         expired = isinstance(resets, int | float) and resets <= now
         out[name] = 0.0 if expired else _percent(part["used"])

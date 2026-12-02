@@ -335,7 +335,6 @@ def test_doctor_reports_how_old_each_agents_plan_limits_are(tmp_path, no_service
         json.dumps(
             {
                 "at": now - 120,
-                "five_hour": {"used": 0.0, "resets_at": None, "idle": True},
                 "seven_day": {"used": 94.0, "resets_at": now + 86400},
             }
         )
@@ -346,9 +345,11 @@ def test_doctor_reports_how_old_each_agents_plan_limits_are(tmp_path, no_service
     checks = doctor(tmp_path, TOML)
     claude = checks["plan limits (claude)"]
     assert claude["ok"] is True
-    assert claude["detail"] == "5-hour 0 % (no window open), 7-day 94 %, saved 2 min ago"
+    assert claude["detail"] == (
+        "5-hour unknown, 7-day 94 %, saved 2 min ago; the usage screen shows the 7-day figure"
+    )
     gem = checks["plan limits (gemini)"]
     assert gem["ok"] is None
     assert gem["detail"].startswith("5-hour unknown, 7-day 100 %, saved 2 days ago")
-    assert "shows -- for the 5-hour figure" in gem["detail"] and "older than a day" in gem["detail"]
+    assert "shows the 7-day figure" in gem["detail"] and "older than a day" in gem["detail"]
     assert "plan limits (codex)" not in checks  # no Codex home in this test

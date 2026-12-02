@@ -352,18 +352,20 @@ def _limits_check(agent, data, now):
         if key not in figures:
             unknown.append(label)
             parts.append(f"{label} unknown")
-        elif (data.get(window) or {}).get("idle"):
-            parts.append(f"{label} 0 % (no window open)")
         else:
             parts.append(f"{label} {figures[key]:g} %")
     age = now - data["at"]
     parts.append(f"saved {_ago(age)} ago")
     detail = ", ".join(parts)
-    if unknown:
+    # a plan that reports only the 7-day figure is fine: the screen shows that one instead
+    only_week = unknown == ["5-hour"]
+    if only_week:
+        detail += "; the usage screen shows the 7-day figure"
+    elif unknown:
         detail += f"; the usage screen shows -- for the {' and '.join(unknown)} figure"
     if age > LIMITS_OLD:
         detail += f"; older than a day: {agent} has not reported since"
-    return (not unknown and age <= LIMITS_OLD) or None, name, detail
+    return ((not unknown or only_week) and age <= LIMITS_OLD) or None, name, detail
 
 
 def _ago(seconds):

@@ -75,18 +75,33 @@ def test_usage_screen_marks_unknown_and_high_usage():
     assert len(usage.render(state).frames) == usage.FILL_FRAMES
 
 
+def test_a_row_without_a_5_hour_figure_leads_with_the_week():
+    row = usage.Row("claude", None, 94)
+    assert usage.headline(row) == 94
+    assert usage.headline(usage.Row("claude", 10, 94)) == 10
+    assert usage.headline(usage.Row("claude", None, None)) is None
+    # 94 % is past the warning line: drawn, it must not read 0 or --
+    blank = usage.frame([usage.Row("claude", None, None)])
+    weekly = usage.frame([row])
+    assert weekly.ansi() != blank.ansi()
+    # nearly out by the week alone still blinks
+    state = usage.State((usage.Row("claude", None, 97), usage.Row("gemini", 10, 10)))
+    assert len(usage.render(state).frames) == usage.FILL_FRAMES + 8
+
+
 def test_usage_screen_blinks_when_nearly_out():
     state = usage.State((usage.Row("claude", 97, 40), usage.Row("codex", 10, 10)))
     assert len(usage.render(state).frames) == usage.FILL_FRAMES + 8
 
 
-def test_a_null_window_from_the_usage_endpoint_is_idle_not_unknown(tmp_path):
-    """/api/oauth/usage sends `five_hour: null` while no 5-hour window is open."""
+def test_a_null_window_from_the_usage_endpoint_stays_unknown(tmp_path):
+    """A Max 20x login sent `five_hour: null` all evening while busy: the plan reports no
+    5-hour figure, which is not the same as 0 % used."""
     path = tmp_path / "l.json"
     reply = {"five_hour": None, "seven_day": {"utilization": 94.0, "resets_at": 1_900_000_000}}
     assert limits.record_usage_reply(reply, path, now=1_800_000_000)
     got = limits.latest(path, now=1_800_000_100)
-    assert got["limit_5h"] == 0.0 and got["reset_5h"] is None and got["limit_week"] == 94.0
+    assert "limit_5h" not in got and got["limit_week"] == 94.0
 
 
 def test_a_window_left_out_stays_unknown(tmp_path):
@@ -94,7 +109,7 @@ def test_a_window_left_out_stays_unknown(tmp_path):
     status = {"rate_limits": {"seven_day": {"used_percentage": 40}}}
     assert limits.record(status, path, now=1_800_000_000)
     assert "limit_5h" not in limits.latest(path, now=1_800_000_100)
-    # the status line's null is not the endpoint's: only the endpoint's means "idle"
+    # a null from the status line is unknown too
     assert limits.record(
         {"rate_limits": {"five_hour": None, "seven_day": {"used_percentage": 1}}}, path
     )
@@ -128,3 +143,18 @@ def test_codex_latest_limits_are_dated_by_their_log_event(tmp_path):
     got = codex.latest_limits(str(tmp_path), now=at + 60)
     assert got == {"at": at, "five_hour": {"used": 12.0, "resets_at": at + 600}}
     assert codex.latest_limits(str(tmp_path / "none"), now=at) == {}
+
+
+def test_an_idle_window_saved_by_an_earlier_version_reads_unknown(tmp_path):
+    path = tmp_path / "l.json"
+    path.write_text(
+        json.dumps(
+            {
+                "at": 1_800_000_000,
+                "five_hour": {"used": 0.0, "resets_at": None, "idle": True},
+                "seven_day": {"used": 94.0, "resets_at": 1_900_000_000},
+            }
+        )
+    )
+    got = limits.latest(path, now=1_800_000_100)
+    assert "limit_5h" not in got and got["limit_week"] == 94.0
