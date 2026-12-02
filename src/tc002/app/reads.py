@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 from .. import config
-from ..clock import builtins
+from ..clock import builtins, discovery
 from ..clock.device import MIN_FIRMWARE, DeviceError, firmware
 from ..host import claude_hooks, connections, executable, launchd, statusline
 from ..runtime import freshness, night
@@ -188,7 +188,7 @@ class Reads:
                         else "every kept app can be shown",
                     )
             except DeviceError as exc:
-                check(False, "clock", str(exc))
+                check(False, "clock", str(exc) + self._where_now())
         status = launchd.status()
         check(status.startswith("state: running") or None, "service", status.splitlines()[0])
         try:
@@ -208,6 +208,18 @@ class Reads:
         else:
             check(True, "sessions", "none yet")
         return out
+
+    def _where_now(self):
+        """For a clock that does not answer: where the same clock (MAC or serial in
+        local.json) announces itself now, as a sentence to add; "" when not heard."""
+        heard = discovery.locate(config.local().get("clock"))
+        if heard is None or heard["host"] == self.host:
+            return ""
+        return (
+            f". This clock now announces itself at {heard['host']}: run "
+            f"`tc002 setup --host {heard['host']}` (the service follows it by itself "
+            "after a minute)"
+        )
 
     # -- the clock ----------------------------------------------------------------
 

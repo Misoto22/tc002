@@ -68,8 +68,9 @@ def screen_loop(out, screen, stop, attention, once=False, freshness=None):
         stop.wait(screen.TICK)
 
 
-def watch(device, settings, preview_dir=None, once=False):
-    """Run the configured screens (and, on a real clock, the rotation driver)."""
+def watch(device, settings, preview_dir=None, once=False, relocate=None):
+    """Run the configured screens (and, on a real clock, the rotation driver).
+    `relocate` (runtime/relocate.py) follows the clock when its address changes."""
     darkness = night.Watch(device, settings, log=log) if device is not None and not once else None
     dark = darkness.dark if darkness else (lambda: False)
     out = Output(device, preview_dir, theme=settings.led_theme, paused=dark)
@@ -90,6 +91,8 @@ def watch(device, settings, preview_dir=None, once=False):
             device, settings.schedule, attention, settings.alert_takeover, dark=dark
         )
         threads.append(threading.Thread(target=rotation.run, args=(stop,), daemon=True))
+        if relocate is not None:
+            threads.append(threading.Thread(target=relocate.run, args=(stop,), daemon=True))
     for t in threads:
         t.start()
     log(f"watching {', '.join(s.APP for s in screens)} (config: {settings.source})")

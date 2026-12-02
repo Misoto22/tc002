@@ -51,6 +51,12 @@ this page records what tc002 relies on and what was measured.
 - On a network, every clock broadcasts `Ulanzi TC002 <mac tail>:<mac>:<serial>:<flag>`
   on UDP 55555 about once a second (seen from this repository's own clock on firmware
   1.1.3). tc002 listens for it first and sweeps the /24 only when nothing is heard.
+- The MAC and serial in that announcement stay the same when the clock's DHCP address
+  changes (seen 2026-12-02: re-provisioned, moved from .113 to .110). `tc002 setup`
+  saves them in local.json (`clock`); `tc002 watch`, after a minute of no answers,
+  listens for that MAC or serial and moves to the address it announces from
+  (`runtime/relocate.py`), and `tc002 doctor` names that address. `/getBase` `devSn` is
+  the serial.
 - There is no mDNS name, no authentication, and no expiry for custom apps: an app stays
   on the clock until it is replaced or deleted with an empty body.
 - macOS hides the current Wi-Fi name (`<redacted>`) from tools without Location

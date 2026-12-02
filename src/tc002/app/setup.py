@@ -9,13 +9,24 @@ from ..config import presets, writer
 from .errors import AppError, CommandFailed, InvalidRequest, InvalidSettings
 
 
+def _identity(host):
+    """local.json's "clock" (MAC and serial) for the clock at `host`, so the service can
+    follow it to a new address (runtime/relocate.py). Kept when it cannot be learned now
+    and the address is unchanged; dropped when the address changed, as it may describe
+    another clock."""
+    learned = discovery.identify(host)
+    if learned:
+        return {"clock": learned}
+    return {} if host == config.local().get("host") else {"clock": {}}
+
+
 class Setup:
     def setup_local(self, host, config_path=None):
         """`tc002 setup`: remember the clock's address and which tc002.toml to use, then
         check that file now rather than in the service."""
         if config_path:
             config_path = str(Path(config_path).expanduser().resolve())
-        saved = config.save_local(host=host, config=config_path)
+        saved = config.save_local(host=host, config=config_path, **_identity(host))
         config.load()
         self.host, self.config_path = host, config.path()
         return {"file": str(config.LOCAL_FILE), "saved": saved}
@@ -53,7 +64,7 @@ class Setup:
         path.parent.mkdir(parents=True, exist_ok=True)
         with writer.WRITE_LOCK:
             writer.save(settings, path)
-        config.save_local(host=host, config=str(path))
+        config.save_local(host=host, config=str(path), **_identity(host))
         self.host, self.config_path = host, config.path()
         try:  # the clock should look like its new settings straight away
             changes = self.apply()
