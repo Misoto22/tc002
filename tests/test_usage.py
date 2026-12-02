@@ -197,10 +197,17 @@ def test_gemini_reset_time_picks_the_window(tmp_path):
     assert limits.latest(path, NOW) == {"limit_5h": 40.0, "reset_5h": NOW + 2 * 3600}
     gemini.record((100.0, NOW + 3 * 86400), path, NOW)  # the weekly cap binds now
     assert limits.latest(path, NOW) == {"limit_week": 100.0, "reset_week": NOW + 3 * 86400}
-    # once the 5-hour window refills it comes back; the weekly reading is kept
+    # a 5-hour window with room left means the weekly cap no longer binds: 100 % is gone
     gemini.record((5.0, NOW + 4 * 3600), path, NOW)
+    assert limits.latest(path, NOW) == {"limit_5h": 5.0, "reset_5h": NOW + 4 * 3600}
+    # a weekly reading short of the cap is kept next to the 5-hour one
+    gemini.record((60.0, NOW + 3 * 86400), path, NOW)
+    gemini.record((5.0, NOW + 4 * 3600), path, NOW)
+    assert limits.latest(path, NOW)["limit_week"] == 60.0
+    # and an exhausted 5-hour window says nothing about the week
+    gemini.record((100.0, NOW + 3 * 86400), path, NOW)
+    gemini.record((100.0, NOW + 4 * 3600), path, NOW)
     assert limits.latest(path, NOW)["limit_week"] == 100.0
-    assert limits.latest(path, NOW)["limit_5h"] == 5.0
 
 
 def test_gemini_reader_asks_the_local_server(tmp_path, monkeypatch):

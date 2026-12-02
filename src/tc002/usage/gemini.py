@@ -8,7 +8,9 @@ models share one allowance, so the most-used of them is the one reported.
 Only one window comes back: the one that binds now. When it refills within five hours it
 is the 5-hour allowance; when it refills later, the weekly cap is what binds. Readings
 are saved (same shape as limits.py) so the screen keeps the last known numbers while
-Antigravity is closed, and a window whose reset time has passed reads 0 %.
+Antigravity is closed, and a window whose reset time has passed reads 0 %. A weekly 100 %
+is dropped as soon as a 5-hour window with room left comes back: the weekly cap would
+bind instead if it were still used up.
 
 The token is read from the port file on each ask, sent only to 127.0.0.1, and never
 logged or saved. Nothing here leaves this Mac.
@@ -106,6 +108,11 @@ def record(reading, path=None, now=None):
     which = window(resets, now)
     if which == "seven_day":  # a weekly cap that binds leaves no 5-hour figure to trust
         saved.pop("five_hour", None)
+    elif used < 100 and (saved.get("seven_day") or {}).get("used", 0) >= 100:
+        # Antigravity reports the window that binds now. A 5-hour window with room left
+        # means the weekly cap is not used up any more (seen 2026-12-02: a saved weekly
+        # 100 % next to a live 5-hour 22 %), so that reading no longer holds.
+        saved.pop("seven_day", None)
     saved.update({"at": now, which: {"used": used, "resets_at": resets}})
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")

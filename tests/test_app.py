@@ -353,3 +353,10 @@ def test_doctor_reports_how_old_each_agents_plan_limits_are(tmp_path, no_service
     assert gem["detail"].startswith("5-hour unknown, 7-day 100 %, saved 2 days ago")
     assert "shows the 7-day figure" in gem["detail"] and "older than a day" in gem["detail"]
     assert "plan limits (codex)" not in checks  # no Codex home in this test
+    # Antigravity reports only the window that binds: a fresh 5-hour figure alone is fine
+    gemini.PATH.write_text(
+        json.dumps({"at": now - 60, "five_hour": {"used": 22.0, "resets_at": now + 3600}})
+    )
+    gem = doctor(tmp_path, TOML)["plan limits (gemini)"]
+    assert gem["ok"] is True
+    assert gem["detail"].endswith("the usage screen leaves the 7-day line empty")
