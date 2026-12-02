@@ -352,18 +352,23 @@ def _limits_check(agent, data, now):
         if key not in figures:
             unknown.append(label)
             parts.append(f"{label} unknown")
-        elif (data.get(window) or {}).get("idle"):
-            parts.append(f"{label} 0 % (no window open)")
         else:
             parts.append(f"{label} {figures[key]:g} %")
     age = now - data["at"]
     parts.append(f"saved {_ago(age)} ago")
     detail = ", ".join(parts)
-    if unknown:
-        detail += f"; the usage screen shows -- for the {' and '.join(unknown)} figure"
+    # One figure is enough: a plan may report only the 7-day one (the screen leads with
+    # it), and Antigravity reports only the window that binds now (the 7-day line stays
+    # empty). Only when neither is known does the screen show --.
+    if unknown == ["5-hour"]:
+        detail += "; the usage screen shows the 7-day figure"
+    elif unknown == ["7-day"]:
+        detail += "; the usage screen leaves the 7-day line empty"
+    elif unknown:
+        detail += "; the usage screen shows -- for both"
     if age > LIMITS_OLD:
         detail += f"; older than a day: {agent} has not reported since"
-    return (not unknown and age <= LIMITS_OLD) or None, name, detail
+    return (len(unknown) < 2 and age <= LIMITS_OLD) or None, name, detail
 
 
 def _ago(seconds):

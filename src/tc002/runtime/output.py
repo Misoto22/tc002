@@ -35,7 +35,7 @@ class Output:
     """Pushes animations, skipping ones whose key matches the last successful push."""
 
     def __init__(
-        self, device, preview_dir=None, duration=10, theme=themes.CLASSIC, paused=lambda: False
+        self, device, preview_dir=None, duration=None, theme=themes.CLASSIC, paused=lambda: False
     ):
         self.device, self.theme, self.paused = device, theme, paused
         self.preview_dir = Path(preview_dir) if preview_dir else None

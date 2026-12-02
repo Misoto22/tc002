@@ -2,8 +2,10 @@
 
 Layout of a row (52 px wide):
   x 1-5    agent mark, 5x5, in the agent's colour
-  x 8-18   5-hour % used, small font ("--" when unknown); amber from 80 %, blinking from 95 %
+  x 8-18   5-hour % used, small font; amber from 80 %, blinking from 95 %
   x 25-50  5-hour bar, 3 px tall; under it a 1 px line for the 7-day %
+When an agent reports no 5-hour figure (Claude Code on some plans), the number and the
+bar show its 7-day % instead and the thin line stays empty; "--" only when neither is known.
 Claude Code is always shown; Codex and Gemini when this Mac has them (Codex keeps its row
 when it is the only other one, so the screen never shows a single agent). Two rows fit:
 with three agents the screen shows Claude Code and Codex, then Gemini. Each page fills its
@@ -54,18 +56,25 @@ def _bar(c, y, height, pct, colour):
         c.rect(BAR_X, y, max(1, round(BAR_W * pct / 100)), height, colour)
 
 
+def headline(row):
+    """The % the row leads with: the 5-hour figure, or the 7-day one when there is none."""
+    return row.five_hour if row.five_hour is not None else row.week
+
+
 def draw_row(c, row, y, progress=1.0, lit=True):
     colour, mark = AGENTS[row.agent]
-    known = row.five_hour is not None
+    main = headline(row)
+    known = main is not None
     c.sprite(1, y, mark, colour if known else LED["gray"])
     if not known:
         c.text(8, y, "--", LED["gray"], big=False)
     elif lit:
-        warn = row.five_hour >= WARN
-        c.text(8, y, f"{row.five_hour}%", LED["amber"] if warn else LED["white"], big=False)
+        warn = main >= WARN
+        c.text(8, y, f"{main}%", LED["amber"] if warn else LED["white"], big=False)
     eased = 1 - (1 - progress) ** 3
-    _bar(c, y, 3, (row.five_hour or 0) * eased, colour)
-    _bar(c, y + 4, 1, (row.week or 0) * eased, LED["soft_white"])
+    _bar(c, y, 3, (main or 0) * eased, colour)
+    under = row.week if row.five_hour is not None else 0  # already the bar above
+    _bar(c, y + 4, 1, (under or 0) * eased, LED["soft_white"])
 
 
 def pages(state):
@@ -83,7 +92,7 @@ def frame(rows, progress=1.0, lit=True):
 def _page(rows, blinks):
     frames = [frame(rows, i / FILL_FRAMES) for i in range(1, FILL_FRAMES + 1)]
     delays = [FILL_MS] * (FILL_FRAMES - 1) + [HOLD_MS]
-    if any(r.five_hour is not None and r.five_hour >= CRITICAL for r in rows):
+    if any(headline(r) is not None and headline(r) >= CRITICAL for r in rows):
         frames += [frame(rows, lit=False), frame(rows)] * blinks
         delays += [BLINK_MS] * (2 * blinks)
     return frames, delays

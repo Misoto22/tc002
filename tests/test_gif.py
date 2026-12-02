@@ -41,3 +41,13 @@ def test_more_than_256_colours_are_quantized_not_rejected():
     px = list(range(0, 0xFFFFFF, 0xFFFFFF // 2000))[: 52 * 16]
     _, decoded = decode(gif.encode([px], 52, 16, 100))
     assert decoded[0].size == (52, 16)
+
+
+def test_payload_leaves_out_duration_by_default():
+    """On firmware 2.0.4 `duration` deletes the app after that many seconds."""
+    from tc002.render.anim import Animation
+    from tc002.render.canvas import Canvas
+
+    anim = Animation([Canvas()], [100])
+    assert "duration" not in anim.payload()
+    assert anim.payload(duration=30)["duration"] == 30
