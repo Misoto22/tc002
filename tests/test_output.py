@@ -97,3 +97,26 @@ def test_shutdown_removes_each_screen_once_with_a_short_timeout(monkeypatch):
         ("sys", {"timeout": watcher.REMOVE_TIMEOUT, "attempts": 1}),
         ("sys", {"timeout": watcher.REMOVE_TIMEOUT, "attempts": 1}),
     ]
+
+
+def test_the_service_runs_only_the_screens_the_clock_can_show():
+    from types import SimpleNamespace
+
+    from tc002.config import Slot
+    from tc002.runtime import watcher
+
+    def settings(slots, takeover=True):
+        return SimpleNamespace(
+            screens=["claude", "sys", "usage", "stocks"], schedule=slots, alert_takeover=takeover
+        )
+
+    pinned = (Slot(30, screen="usage"),)
+    assert watcher.unshown(settings(pinned)) == ["sys", "stocks"]  # claude alerts
+    assert watcher.unshown(settings(pinned, takeover=False)) == ["claude", "sys", "stocks"]
+    # with no rotation the clock's own carousel shows whatever is pushed
+    assert watcher.unshown(settings([])) == []
+    assert watcher.unshown(settings((Slot(10, builtin="clock"), None))) == [
+        "sys",
+        "usage",
+        "stocks",
+    ]

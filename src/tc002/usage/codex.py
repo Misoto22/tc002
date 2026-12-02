@@ -108,6 +108,28 @@ def from_rollouts(root, now):
     )
 
 
+def latest_limits(root=None, now=None):
+    """The newest limits in the rollout logs, shaped like limits.py's file ({"at",
+    "five_hour", "seven_day"}), or {}: what `tc002 doctor` reports and dates."""
+    root, now = root or home(), time.time() if now is None else now
+    if not os.path.isdir(root):
+        return {}
+    latest = None
+    for path in _rollouts(root, now - LIMITS_LOOKBACK):
+        for at, _, limits in _events(path):
+            if limits and (latest is None or at > latest[0]):
+                latest = (at, limits)
+    if latest is None:
+        return {}
+    at, limits = latest
+    out = {"at": at}
+    for window, key in (("five_hour", "primary"), ("seven_day", "secondary")):
+        used = _percent(limits.get(key))
+        if used is not None:
+            out[window] = {"used": used, "resets_at": _resets(limits.get(key), at)}
+    return out
+
+
 def from_database(root, now):
     databases = sorted(glob.glob(os.path.join(root, "state_*.sqlite")))
     if not databases:

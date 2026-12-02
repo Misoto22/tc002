@@ -6,7 +6,7 @@ import threading
 import time
 
 from ..clock import tz
-from ..screens import build, stale
+from ..screens import ALERTING, build, stale
 from . import night
 from .freshness import Freshness
 from .output import Output, log
@@ -68,12 +68,29 @@ def screen_loop(out, screen, stop, attention, once=False, freshness=None):
         stop.wait(screen.TICK)
 
 
+def unshown(settings):
+    """Enabled screens the clock never shows: not in the rotation's slots (in "single"
+    mode, not the one it holds) and unable to take the clock over with an alert. An empty
+    rotation leaves showing to the clock's own carousel, so every screen counts as shown."""
+    slots = [s for s in settings.schedule if s]
+    if not slots:
+        return []
+    shown = {s.screen for s in slots if s.screen}
+    if settings.alert_takeover:
+        shown |= ALERTING
+    return [name for name in settings.screens if name not in shown]
+
+
 def watch(device, settings, preview_dir=None, once=False):
     """Run the configured screens (and, on a real clock, the rotation driver)."""
     darkness = night.Watch(device, settings, log=log) if device is not None and not once else None
     dark = darkness.dark if darkness else (lambda: False)
     out = Output(device, preview_dir, theme=settings.led_theme, paused=dark)
-    screens = [build(name, settings) for name in settings.screens]
+    # On the clock the service samples only what can be seen: a screen the rotation never
+    # shows would still hit the network every tick for nothing (`tc002 doctor` lists them;
+    # `tc002 show` pushes a frame of one on demand). Previews and --once render them all.
+    hidden = set(unshown(settings)) if device is not None and not once else set()
+    screens = [build(name, settings) for name in settings.screens if name not in hidden]
     stop = threading.Event()
     attention = Attention()
     freshness = Freshness()  # shared: one status file for every screen
@@ -93,6 +110,8 @@ def watch(device, settings, preview_dir=None, once=False):
     for t in threads:
         t.start()
     log(f"watching {', '.join(s.APP for s in screens)} (config: {settings.source})")
+    if hidden:
+        log(f"not running {', '.join(sorted(hidden))}: enabled, but the rotation never shows them")
     follow = None
     if (
         device is not None

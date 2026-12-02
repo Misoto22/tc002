@@ -48,6 +48,8 @@ SCREENS = {
 }
 # screens that read the internet or another app: never sampled just to draw a preview
 NETWORKED = {"agenda", "github", "nowplaying", "air", "crypto", "stocks", "hackernews", "home"}
+# screens whose alerts take the clock over (rotation.Attention), shown or not by the rotation
+ALERTING = {"claude"}
 # screens that take their options in the constructor; where, from the weather city;
 # connections (tokens, addresses), from the settings
 _TAKES_OPTIONS = {"focus", "progress", "countdown", "worldclock", "sun", "moon", "life", "fire"}
