@@ -50,7 +50,17 @@ SCREENS = {
 NETWORKED = {"agenda", "github", "nowplaying", "air", "crypto", "stocks", "hackernews", "home"}
 # screens that take their options in the constructor; where, from the weather city;
 # connections (tokens, addresses), from the settings
-_TAKES_OPTIONS = {"focus", "progress", "countdown", "worldclock", "sun", "moon", "life", "fire"}
+_TAKES_OPTIONS = {
+    "usage",
+    "focus",
+    "progress",
+    "countdown",
+    "worldclock",
+    "sun",
+    "moon",
+    "life",
+    "fire",
+}
 _TAKES_OPTIONS |= NETWORKED
 _LOCATED = {"sun", "air"}
 _CONNECTED = {"agenda", "home"}

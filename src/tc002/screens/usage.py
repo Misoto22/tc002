@@ -7,10 +7,12 @@ Layout of a row (52 px wide):
 Claude Code is always shown; Codex and Gemini when this Mac has them (Codex keeps its row
 when it is the only other one, so the screen never shows a single agent). Two rows fit:
 with three agents the screen shows Claude Code and Codex, then Gemini. Each page fills its
-bars from empty, then holds.
+bars from empty, then holds. The `agents` option keeps one pair on screen instead
+("claude+gemini": Claude Code and Gemini only, never paging).
 """
 
 from dataclasses import dataclass
+from typing import ClassVar
 
 from ..render.anim import Animation
 from ..render.canvas import Canvas
@@ -102,13 +104,23 @@ class UsageScreen:
 
     APP = "usage"
     TICK = 30.0
+    # "auto": every agent this Mac has, paging when there are three; a pair: just those two
+    OPTIONS: ClassVar[dict] = {
+        "agents": ("choice", "auto", ("auto", "claude+gemini", "claude+codex")),
+    }
 
-    def __init__(self, claude=None, codex=None, gemini=None):
+    def __init__(self, claude=None, codex=None, gemini=None, options=None):
         self.claude, self.codex = claude or ClaudeUsage(), codex or CodexUsage()
         self.gemini = gemini or GeminiUsage()
+        self.agents = (options or {}).get("agents", "auto")
 
     def sample(self):
         readers = {"claude": self.claude, "codex": self.codex, "gemini": self.gemini}
+        if self.agents != "auto":
+            shown = self.agents.split("+")
+            read = {agent: readers[agent].collect() for agent in shown}
+            rows = (Row(a, _round(read[a].limit_5h), _round(read[a].limit_week)) for a in shown)
+            return State(tuple(rows))
         read = {agent: reader.collect() for agent, reader in readers.items()}
         shown = ["claude"] + [a for a in ("codex", "gemini") if read[a].source != "none"]
         if len(shown) == 1:
