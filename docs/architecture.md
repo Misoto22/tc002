@@ -55,7 +55,7 @@ mcp/        server.py (JSON-RPC 2.0 over stdio) · tools.py (tools, JSON Schemas
 app/        App = Reads + OnScreen + Configure + Host + Setup + Content (see app/__init__.py)
             base.py (clock, tc002.toml, guarded) · errors.py · catalog.py · clock_report.py · agents.py
 config/     __init__ (parse, validate, local.json) · writer.py (canonical TOML) · presets.py
-runtime/    watcher.py (the service) · rotation.py · output.py · freshness.py · night.py · game.py
+runtime/    watcher.py (the service) · relocate.py (follow a clock that moved) · rotation.py · output.py · freshness.py · night.py · game.py
 screens/    one module per live screen · message.py · examples.py · builtin_previews.py · options.py
 games/      breakout, pong, snake · frame.py (a frame, game over included) · demo.py
 lookup/     cities.py (built-in list + Open-Meteo) · symbols.py (Yahoo Finance search)

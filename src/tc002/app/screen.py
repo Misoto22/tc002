@@ -8,9 +8,10 @@ once and plays in the background (a UI or an agent should not block on the clock
 import threading
 import time
 
+from .. import config
 from ..clock import builtins
 from ..clock.device import DeviceError
-from ..runtime import night
+from ..runtime import night, output
 from ..runtime.game import Session
 from ..runtime.output import Output
 from ..screens import SCREENS, build, message
@@ -185,10 +186,24 @@ class OnScreen:
 
     def watch(self, once=False):
         """Run the screens and the rotation in the foreground until stopped."""
-        from ..runtime import watcher
+        from ..runtime import relocate, watcher
 
         dev = None if (self.preview_dir or not self.host) else self.device()
-        watcher.watch(dev, self.settings(), self.preview_dir, once=once)
+        follow = None
+        if dev is not None and not once and hasattr(dev, "move"):
+            follow = relocate.Relocate(
+                dev,
+                config.local().get("clock"),
+                save_host=self._moved,
+                save_identity=lambda clock: config.save_local(clock=clock),
+                log=output.log,
+            )
+        watcher.watch(dev, self.settings(), self.preview_dir, once=once, relocate=follow)
+
+    def _moved(self, host):
+        """The clock answers at `host` now: remember it as `tc002 setup --host` does."""
+        config.save_local(host=host)
+        self.host = host
 
 
 def _play(dev, app, segments, hold=MESSAGE_HOLD):
