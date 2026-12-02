@@ -36,6 +36,7 @@ this page records what tc002 relies on and what was measured.
 | `/getConfig` has an undocumented `nightMode` (`enable`, `startTime`, `endTime`); on firmware 2.0.4 it darkened the screen once, then ignored every later window (wrapping midnight or not, built-in app or custom) | Night is a black custom app instead (`runtime/night.py`), which reliably turns every LED off |
 | `/getConfig` also has an undocumented `timezoneEx` (`location`, `customPosixEnabled`, `customPosix`); on firmware 2.0.4 a POSIX rule such as `AEST-10AEDT,M10.1.0,M4.1.0/3` sets the clock's time, summer time included, and wins over `timezone`. With `customPosixEnabled` false, `location` must be empty or one of the firmware's own, else 400 "location does not match timezone" | `timezone = "auto"` sends this Mac's rule (`clock/tz.py`); a fixed `UTC±N` clears all three fields |
 | `/getSocial` lists `hiddenPlatforms` (on one firmware 2.0.4 clock: `xhs`, `facebook`, `x`). `enable: true` written for one of them is accepted, but it reads back `false`, and `/switchApp` to it answers 404. That is the same 404 as for any app that is off | Hidden apps are never written. `tc002 layout apply` reports "not available", the UI marks them, drift skips them, `tc002 doctor` warns when tc002.toml keeps or rotates one, and the rotation's 404 names the two causes |
+| `/getSocial` keeps a `uid` per platform in `socialInfos`; a social app with an empty `uid` (every one but `xhs` on that clock) has no account to count, so it shows nothing even when enabled | `tc002 doctor` warns when tc002.toml keeps or rotates one (hidden ones are left to the hidden-app warning) |
 | Any app switch lights a dark screen | The service switches and pushes nothing while night is on |
 | A launchd agent's first requests can fail with `No route to host` until macOS grants Local Network access | Documented under Troubleshooting |
 
@@ -51,6 +52,12 @@ this page records what tc002 relies on and what was measured.
 - On a network, every clock broadcasts `Ulanzi TC002 <mac tail>:<mac>:<serial>:<flag>`
   on UDP 55555 about once a second (seen from this repository's own clock on firmware
   1.1.3). tc002 listens for it first and sweeps the /24 only when nothing is heard.
+- The MAC and serial in that announcement stay the same when the clock's DHCP address
+  changes (seen 2026-12-02: re-provisioned, moved from .113 to .110). `tc002 setup`
+  saves them in local.json (`clock`); `tc002 watch`, after a minute of no answers,
+  listens for that MAC or serial and moves to the address it announces from
+  (`runtime/relocate.py`), and `tc002 doctor` names that address. `/getBase` `devSn` is
+  the serial.
 - There is no mDNS name, no authentication, and no expiry for custom apps: an app stays
   on the clock until it is replaced or deleted with an empty body.
 - macOS hides the current Wi-Fi name (`<redacted>`) from tools without Location

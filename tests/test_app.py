@@ -253,3 +253,102 @@ def test_doctor_warns_about_a_kept_app_the_firmware_hides(tmp_path, monkeypatch,
     checks = {c["name"]: c for c in hiding_app(tmp_path, monkeypatch).checks()}
     builtin = checks["built-in apps"]
     assert builtin["ok"] is None and builtin["detail"].startswith("xhs: this clock's firmware")
+
+
+SOCIAL_TOML = TOML.replace(
+    'keep_builtins = ["clock"]', 'keep_builtins = ["clock", "xhs", "douyin", "bilibili"]'
+)
+
+
+def social_app(tmp_path, toml=SOCIAL_TOML):
+    class Clock(HidingClock):
+        def category_config(self, category):
+            if category == "social":
+                return {
+                    "socialInfos": {
+                        "xhs": {"uid": ""},  # hidden: reported by "built-in apps" only
+                        "douyin": {"uid": ""},
+                        "bilibili": {"uid": "42"},
+                        "tokens": {},
+                    },
+                    "hiddenPlatforms": ["xhs", "facebook", "x"],
+                }
+            return super().category_config(category)
+
+    cfg = tmp_path / "tc002.toml"
+    cfg.write_text(toml)
+    return App("192.0.2.1", cfg, tmp_path / "state", device=Clock)
+
+
+def test_doctor_warns_about_a_kept_social_app_with_no_account(tmp_path, no_service):
+    checks = {c["name"]: c for c in social_app(tmp_path).checks()}
+    social = checks["social apps"]
+    assert social["ok"] is None
+    assert social["detail"].startswith("douyin: the clock has no account (uid)")
+    assert "xhs" not in social["detail"] and "bilibili" not in social["detail"]
+    assert "set its uid" in social["detail"]
+
+
+def test_doctor_says_apply_when_tc002_toml_has_the_uid(tmp_path, no_service):
+    toml = SOCIAL_TOML + '\n[apps.douyin]\nuid = "7"\n'
+    detail = {c["name"]: c for c in social_app(tmp_path, toml).checks()}["social apps"]["detail"]
+    assert "tc002 layout apply" in detail
+
+
+def test_doctor_is_quiet_when_every_kept_social_app_has_an_account(tmp_path, no_service):
+    toml = TOML.replace('keep_builtins = ["clock"]', 'keep_builtins = ["clock", "bilibili"]')
+    social = {c["name"]: c for c in social_app(tmp_path, toml).checks()}["social apps"]
+    assert social["ok"] is True and social["detail"] == "bilibili: account set"
+
+
+def doctor(tmp_path, toml):
+    cfg = tmp_path / "tc002.toml"
+    cfg.write_text(toml)
+    return {c["name"]: c for c in App(None, cfg, tmp_path / "state").checks()}
+
+
+def test_doctor_lists_enabled_screens_the_rotation_never_shows(tmp_path, no_service):
+    toml = TOML.replace('"claude", "sys"', '"claude", "sys", "usage", "stocks"').replace(
+        "[rotation]\n", '[rotation]\nmode = "single"\nshow = { screen = "usage" }\n'
+    )
+    screens = doctor(tmp_path, toml)["screens"]
+    assert screens["ok"] is None
+    # claude stays: its alerts take the clock over even though no slot shows it
+    assert screens["detail"].startswith("sys, stocks: enabled but never shown")
+    assert 'mode "single" shows only usage' in screens["detail"]
+
+
+def test_doctor_is_quiet_when_every_screen_is_shown(tmp_path, no_service):
+    toml = TOML.replace('{ screen = "claude", seconds = 30 }', '{ screen = "sys", seconds = 30 }')
+    screens = doctor(tmp_path, toml)["screens"]
+    assert screens["ok"] is True and screens["detail"] == "2 enabled, each one shown"
+
+
+def test_doctor_reports_how_old_each_agents_plan_limits_are(tmp_path, no_service, monkeypatch):
+    import json
+    import time
+
+    from tc002.usage import gemini, limits
+
+    now = time.time()
+    limits.PATH.write_text(
+        json.dumps(
+            {
+                "at": now - 120,
+                "five_hour": {"used": 0.0, "resets_at": None, "idle": True},
+                "seven_day": {"used": 94.0, "resets_at": now + 86400},
+            }
+        )
+    )
+    gemini.PATH.write_text(
+        json.dumps({"at": now - 2 * 86400, "seven_day": {"used": 100.0, "resets_at": None}})
+    )
+    checks = doctor(tmp_path, TOML)
+    claude = checks["plan limits (claude)"]
+    assert claude["ok"] is True
+    assert claude["detail"] == "5-hour 0 % (no window open), 7-day 94 %, saved 2 min ago"
+    gem = checks["plan limits (gemini)"]
+    assert gem["ok"] is None
+    assert gem["detail"].startswith("5-hour unknown, 7-day 100 %, saved 2 days ago")
+    assert "shows -- for the 5-hour figure" in gem["detail"] and "older than a day" in gem["detail"]
+    assert "plan limits (codex)" not in checks  # no Codex home in this test

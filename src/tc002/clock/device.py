@@ -7,6 +7,7 @@ Endpoints follow Ulanzi's protocol reference
 import http.client
 import json
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -46,6 +47,18 @@ class Device:
     def __init__(self, host, timeout=5):
         self.base = f"http://{host}"
         self.timeout = timeout
+        # monotonic time of the first "no answer" since the last reply, None while the
+        # clock answers; runtime/relocate.py reads it to notice a clock that moved
+        self.failing_since = None
+
+    @property
+    def host(self):
+        return self.base.removeprefix("http://")
+
+    def move(self, host):
+        """Send every later request to `host` (the same clock at a new DHCP address)."""
+        self.base = f"http://{host}"
+        self.failing_since = None
 
     def _request(self, path, body=None, method=None, timeout=None, attempts=2):
         data = None if body is None else json.dumps(body).encode()
@@ -60,8 +73,10 @@ class Device:
             try:
                 with _DIRECT.open(req, timeout=timeout or self.timeout) as resp:
                     raw = resp.read()
+                self.failing_since = None
                 break
             except urllib.error.HTTPError as exc:
+                self.failing_since = None  # it answered, if only with an error
                 raise DeviceError(
                     f"{self.base}{path}: HTTP {exc.code} {exc.reason}", exc.code
                 ) from exc
@@ -69,6 +84,8 @@ class Device:
                 # HTTPException: IncompleteRead, BadStatusLine, RemoteDisconnected ... from
                 # a clock whose Wi-Fi dropped mid-reply
                 if attempt == attempts:
+                    if self.failing_since is None:
+                        self.failing_since = time.monotonic()
                     raise DeviceError(f"{self.base}{path}: {exc}") from exc
         try:
             reply = json.loads(raw) if raw else {}

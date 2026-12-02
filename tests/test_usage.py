@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from tc002 import usage
+from tc002 import screens, usage
 from tc002.config import presets
 from tc002.render.anim import MAX_FRAMES
 from tc002.screens import usage as usage_screen
@@ -246,3 +246,26 @@ def test_usage_screen_pages_three_agents():
     # Gemini without Codex shares the first page with Claude Code
     alone = usage_screen.UsageScreen(Fixed(seen), Fixed(usage.Usage(0, 0)), Fixed(seen))
     assert [r.agent for r in alone.sample().rows] == ["claude", "gemini"]
+
+
+def test_usage_screen_can_hold_one_pair():
+    class Fixed:
+        def __init__(self, u):
+            self.u = u
+
+        def collect(self):
+            return self.u
+
+    seen = usage.Usage(0, 0, 40.0, 10.0, source="x")
+    pair = usage_screen.UsageScreen(
+        Fixed(seen), Fixed(seen), Fixed(usage.Usage(0, 0)), options={"agents": "claude+gemini"}
+    )
+    state = pair.sample()
+    # Codex is left out though it reports; Gemini keeps its row while unknown
+    assert state.rows == (
+        usage_screen.Row("claude", 40, 10),
+        usage_screen.Row("gemini", None, None),
+    )
+    assert len(usage_screen.pages(state)) == 1
+    built = screens.build("usage", draft={"agents": "claude+gemini"})
+    assert built.agents == "claude+gemini"

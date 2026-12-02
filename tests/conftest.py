@@ -3,6 +3,7 @@
 import pytest
 
 from tc002 import config
+from tc002.clock import discovery
 from tc002.host import statusline
 from tc002.runtime import freshness, night
 from tc002.state import focus, hold, sessions
@@ -29,3 +30,6 @@ def isolated_state(tmp_path, monkeypatch):
     # never read the real Antigravity port file or ask its language server
     monkeypatch.setattr(gemini, "PATH", tmp_path / "gemini-limits.json")
     monkeypatch.setattr(gemini.paths, "ANTIGRAVITY_DAEMON", tmp_path / "antigravity-daemon")
+    # never listen for, or ask, a real clock while learning or finding a clock's identity
+    monkeypatch.setattr(discovery, "_listen", lambda seconds=0: [])
+    monkeypatch.setattr(discovery, "_base_info", lambda host, timeout: {})

@@ -78,3 +78,53 @@ def test_usage_screen_marks_unknown_and_high_usage():
 def test_usage_screen_blinks_when_nearly_out():
     state = usage.State((usage.Row("claude", 97, 40), usage.Row("codex", 10, 10)))
     assert len(usage.render(state).frames) == usage.FILL_FRAMES + 8
+
+
+def test_a_null_window_from_the_usage_endpoint_is_idle_not_unknown(tmp_path):
+    """/api/oauth/usage sends `five_hour: null` while no 5-hour window is open."""
+    path = tmp_path / "l.json"
+    reply = {"five_hour": None, "seven_day": {"utilization": 94.0, "resets_at": 1_900_000_000}}
+    assert limits.record_usage_reply(reply, path, now=1_800_000_000)
+    got = limits.latest(path, now=1_800_000_100)
+    assert got["limit_5h"] == 0.0 and got["reset_5h"] is None and got["limit_week"] == 94.0
+
+
+def test_a_window_left_out_stays_unknown(tmp_path):
+    path = tmp_path / "l.json"
+    status = {"rate_limits": {"seven_day": {"used_percentage": 40}}}
+    assert limits.record(status, path, now=1_800_000_000)
+    assert "limit_5h" not in limits.latest(path, now=1_800_000_100)
+    # the status line's null is not the endpoint's: only the endpoint's means "idle"
+    assert limits.record(
+        {"rate_limits": {"five_hour": None, "seven_day": {"used_percentage": 1}}}, path
+    )
+    assert "limit_5h" not in limits.latest(path)
+
+
+def test_a_reply_with_no_figure_at_all_saves_nothing(tmp_path):
+    path = tmp_path / "l.json"
+    assert not limits.record_usage_reply({"five_hour": None, "seven_day": None}, path)
+    assert not path.exists()
+
+
+def test_codex_latest_limits_are_dated_by_their_log_event(tmp_path):
+    import os
+
+    from tc002.usage import codex
+
+    day = tmp_path / "sessions" / "2026" / "12" / "01"
+    day.mkdir(parents=True)
+    event = {
+        "timestamp": "2026-12-01T10:00:00Z",
+        "payload": {
+            "type": "token_count",
+            "rate_limits": {"primary": {"used_percent": 12, "resets_in_seconds": 600}},
+        },
+    }
+    log = day / "rollout-1.jsonl"
+    log.write_text(json.dumps(event) + "\n")
+    at = 1_796_119_200.0  # 2026-12-01T10:00:00Z
+    os.utime(log, (at, at))
+    got = codex.latest_limits(str(tmp_path), now=at + 60)
+    assert got == {"at": at, "five_hour": {"used": 12.0, "resets_at": at + 600}}
+    assert codex.latest_limits(str(tmp_path / "none"), now=at) == {}
