@@ -9,10 +9,11 @@ from .. import config
 from ..clock import builtins, discovery
 from ..clock.device import MIN_FIRMWARE, DeviceError, firmware
 from ..host import claude_hooks, connections, executable, launchd, statusline
-from ..runtime import freshness, night
+from ..runtime import freshness, night, watcher
 from ..screens import NETWORKED, SCREENS
 from ..state import focus as focus_timer
 from ..state import hold, sessions
+from ..usage import claude, codex, gemini, limits
 from . import catalog, clock_report
 from .agents import Agents
 
@@ -178,7 +179,8 @@ class Reads:
                 )
                 check(True, "custom apps", ", ".join(dev.apps()) or "(none)")
                 if settings is not None:
-                    blocked = sorted(clock_report.wanted_builtins(settings) & builtins.hidden(dev))
+                    hidden = builtins.hidden(dev)
+                    blocked = sorted(clock_report.wanted_builtins(settings) & hidden)
                     check(
                         not blocked or None,
                         "built-in apps",
@@ -187,8 +189,14 @@ class Reads:
                         if blocked
                         else "every kept app can be shown",
                     )
+                    social = dev.category_config("social")
+                    check(*_social_accounts(settings, social, hidden))
             except DeviceError as exc:
                 check(False, "clock", str(exc) + self._where_now())
+        if settings is not None:
+            check(*_unshown_screens(settings))
+            for name, data in _limit_sources(time.time()):
+                check(*_limits_check(name, data, time.time()))
         status = launchd.status()
         check(status.startswith("state: running") or None, "service", status.splitlines()[0])
         try:
@@ -269,6 +277,101 @@ class Reads:
     def focus_now(self):
         now = focus_timer.current()
         return {"phase": now[0], "left": round(now[1])} if now else None
+
+
+SOCIAL = {k for k, b in builtins.CATALOGUE.items() if b.category == "social"}
+LIMITS_OLD = 86400  # plan-limit figures older than a day are reported as old
+WINDOW_NAMES = {"five_hour": "5-hour", "seven_day": "7-day"}
+
+
+def _social_accounts(settings, social, hidden):
+    """(ok, name, detail): social apps tc002.toml keeps or rotates that the clock has no
+    account (uid) for, so they show nothing. Hidden ones are the "built-in apps" check's."""
+    infos = social.get("socialInfos") or {}
+    wanted = clock_report.wanted_builtins(settings) & SOCIAL
+    empty = sorted(
+        k for k in wanted - hidden if not str((infos.get(k) or {}).get("uid") or "").strip()
+    )
+    if not empty:
+        shown = sorted(wanted - hidden)
+        if shown:
+            detail = f"{', '.join(shown)}: account set"
+        else:
+            detail = "none kept that this clock can show" if wanted else "none kept"
+        return True, "social apps", detail
+    unapplied = [k for k in empty if str(settings.apps.get(k, {}).get("uid") or "").strip()]
+    fix = (
+        "run `tc002 layout apply` to send the uid in tc002.toml"
+        if unapplied == empty
+        else "set its uid under [apps.<name>] in tc002.toml (or in `tc002 ui`) and apply, "
+        "or take it out of keep_builtins and the rotation"
+    )
+    return (
+        None,
+        "social apps",
+        f"{', '.join(empty)}: the clock has no account (uid) for it, so it shows nothing; {fix}",
+    )
+
+
+def _unshown_screens(settings):
+    """(ok, name, detail): enabled screens the rotation never shows (the service skips them)."""
+    unseen = watcher.unshown(settings)
+    if not unseen:
+        return True, "screens", f"{len(settings.screens)} enabled, each one shown"
+    if settings.rotation_mode == config.SINGLE and settings.pinned:
+        why = f'rotation mode "single" shows only {settings.pinned.label}'
+    else:
+        why = "not in the rotation"
+    return (
+        None,
+        "screens",
+        f"{', '.join(unseen)}: enabled but never shown ({why}), so the service does not run "
+        "them; add them to the rotation or take them out of [screens] enabled",
+    )
+
+
+def _limit_sources(now):
+    """(agent, limits in limits.py's file shape) for each agent this Mac has."""
+    if limits.PATH.exists() or Path(claude.PROJECTS).is_dir():
+        yield "claude", limits.saved()
+    if Path(codex.home()).is_dir():
+        yield "codex", codex.latest_limits(now=now)
+    if gemini.PATH.exists() or Path(gemini.paths.ANTIGRAVITY_DAEMON).is_dir():
+        yield "gemini", limits.saved(gemini.PATH)
+
+
+def _limits_check(agent, data, now):
+    """(ok, name, detail): are the usage screen's 5-hour and 7-day figures known, and how old."""
+    name = f"plan limits ({agent})"
+    if not isinstance(data.get("at"), int | float):
+        return None, name, "none saved yet: the usage screen shows -- for both"
+    figures = limits.current(data, now)
+    parts, unknown = [], []
+    for window, label in WINDOW_NAMES.items():
+        key = limits.WINDOWS[window]
+        if key not in figures:
+            unknown.append(label)
+            parts.append(f"{label} unknown")
+        elif (data.get(window) or {}).get("idle"):
+            parts.append(f"{label} 0 % (no window open)")
+        else:
+            parts.append(f"{label} {figures[key]:g} %")
+    age = now - data["at"]
+    parts.append(f"saved {_ago(age)} ago")
+    detail = ", ".join(parts)
+    if unknown:
+        detail += f"; the usage screen shows -- for the {' and '.join(unknown)} figure"
+    if age > LIMITS_OLD:
+        detail += f"; older than a day: {agent} has not reported since"
+    return (not unknown and age <= LIMITS_OLD) or None, name, detail
+
+
+def _ago(seconds):
+    seconds = max(0, seconds)
+    for size, unit in ((86400, "days"), (3600, "h"), (60, "min")):
+        if seconds >= 1.5 * size:
+            return f"{seconds / size:.0f} {unit}"
+    return f"{seconds:.0f} s"
 
 
 def _home_relative(path):

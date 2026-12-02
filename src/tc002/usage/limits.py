@@ -6,6 +6,13 @@ Two writers keep this file current:
     `used_percentage` and `resets_at`.
   - claude_login.py: asks Anthropic's usage endpoint with Claude Code's own login, for
     sessions that never run a status line (the desktop app).
+
+A window the endpoint sends as `null` has no window open: nothing was used in the last
+five hours, so the next message starts a fresh one. Its reply then looks like
+`{"five_hour": null, "seven_day": {"utilization": 94.0, ...}}` (seen 2026-12-02), and the
+window is saved as 0 % used (`"idle": true`), not left unknown ("--" on the clock). A
+window that is merely absent from an input stays unknown: the status line leaves out
+what Claude Code was not told.
 """
 
 import json
@@ -42,8 +49,9 @@ def record(status_input, path=None, now=None):
 
 
 def record_usage_reply(reply, path=None, now=None):
-    """Save the limits from Anthropic's /api/oauth/usage reply (`utilization` per window)."""
-    return _save(reply, "utilization", path, now)
+    """Save the limits from Anthropic's /api/oauth/usage reply (`utilization` per window;
+    `null` for a window with none open, saved as idle)."""
+    return _save(reply, "utilization", path, now, null_is_idle=True)
 
 
 def age(path=None, now=None):
@@ -55,17 +63,29 @@ def age(path=None, now=None):
     return (time.time() if now is None else now) - at
 
 
-def _save(limits, field, path, now):
+def saved(path=None):
+    """The limits file as saved ({"at", "five_hour", "seven_day"}), or {} when unreadable."""
+    try:
+        data = json.loads((path or PATH).read_text())
+    except OSError, ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _save(limits, field, path, now, null_is_idle=False):
     if not isinstance(limits, dict):
         return False
     saved = {}
     for window in WINDOWS:
+        if null_is_idle and window in limits and limits[window] is None:
+            saved[window] = {"used": 0.0, "resets_at": None, "idle": True}
+            continue
         part = limits.get(window) or {}
         pct = _percent(part.get(field))
         if pct is not None:
             saved[window] = {"used": pct, "resets_at": _epoch(part.get("resets_at"))}
-    if not saved:
-        return False
+    if all(part.get("idle") for part in saved.values()):
+        return False  # no window with a figure: not a reply worth keeping
     path = path or PATH
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
@@ -80,10 +100,11 @@ def latest(path=None, now=None):
     A window whose reset time has passed since it was saved reads as 0 %: the
     allowance refilled, and the status line has not run since to say so.
     """
-    try:
-        data = json.loads((path or PATH).read_text())
-    except OSError, ValueError:
-        return {}
+    return current(saved(path), now)
+
+
+def current(data, now=None):
+    """`latest` for a document in this file's shape (also how Codex and Gemini are read)."""
     now = time.time() if now is None else now
     out = {}
     for window, name in WINDOWS.items():
