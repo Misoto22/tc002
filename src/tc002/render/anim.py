@@ -33,11 +33,18 @@ class Animation:
         px = themes.frames([f.px for f in self.frames], theme)
         return gif.encode(px, WIDTH, HEIGHT, self.delays())
 
-    def payload(self, duration=10, theme=themes.CLASSIC):
-        """Device payload: the clock loops the GIF on its own until replaced."""
+    def payload(self, duration=None, theme=themes.CLASSIC):
+        """Device payload: the clock loops the GIF on its own until replaced.
+
+        `duration` is left out by default: on firmware 2.0.4 it is how many seconds the
+        clock keeps the app before deleting it, not how long it shows it (docs/device-notes.md).
+        """
         if len(self.frames) > MAX_FRAMES:
             raise ValueError(f"{len(self.frames)} frames; the clock plays at most {MAX_FRAMES}")
         uri = gif.data_uri(self.gif(theme))
         if len(uri) > MAX_DATA_URI_BYTES:
             raise ValueError(f"GIF is {len(uri)} bytes as base64; limit {MAX_DATA_URI_BYTES}")
-        return {"duration": duration, "image": [{"data": uri, "position": [0, 0]}]}
+        body = {"image": [{"data": uri, "position": [0, 0]}]}
+        if duration is not None:
+            body["duration"] = duration
+        return body
